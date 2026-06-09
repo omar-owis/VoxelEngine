@@ -9,13 +9,14 @@
 
 using QuadMeshData = uint32_t; //TODO: use bitfields struct instead
 using RGBAColor = uint32_t;
+using RGB24AO8 = uint32_t;
 using VoxelObjectID = uint64_t;
 
 
 struct VoxelQuad
 {
-	QuadMeshData data;
-	RGBAColor color;
+	QuadMeshData data; // compressed quad data
+	RGB24AO8 color; // packed RGB color w/ per-vertex AO values packed into lower 8 bits
 };
 
 struct DrawArraysIndirectCommand
@@ -39,7 +40,7 @@ struct DrawArraysIndirectCommand
  */
 struct ChunkQuads {
 	std::vector<QuadMeshData> chunkQuads;
-	std::vector<RGBAColor> quadColors;
+	std::vector<RGB24AO8> quadColors;
 
 	void AddRawQuad(QuadMeshData quadData, RGBAColor quadColor)
 	{

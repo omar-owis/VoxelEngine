@@ -35,9 +35,9 @@
 // - (perf) gpu frustum culling shared varaibles optimizations
 // - (fix) rendering with chunksize 32, quad cannot be packed into 5 bits each for xyzwh, need extra 5 extra bits
 // - (feat): seperation between voxel engine library & application [Note: This will allow for mutliple applications for testing and showcasing purposes]
-// - (fix): more robust frame buffers sizing, indirect buffer, chunk position buffer, gpu chunk requests buffer
-// - (fix): fix program crashing when render distance is too high (likely cache sizing issues, need more robust cache sizing)
+// - (refactor): more robust frame buffers sizing, indirect buffer, chunk position buffer, gpu chunk requests buffer
 // - (build): cmake build system with chunk size param, logging param, profiling param (current infrastructure supports this)
+// - (feat): ambient occlusion
 
 
 // future TODOs:
@@ -55,7 +55,6 @@
 
 // Futures: 
 // - region-based file saving system to save voxels/chunks of world (fixed sized files for regions of the world, i.e. 1 file save a volume of 16x16x16 chunks & multiple files for regions in world)
-// - lighting & SSAO
 // - more voxel edit functionality
 // - visuals for voxel editting functions (highlighting voxel camera is aiming at, highlighting selected volume, etc...)
 // - camera editor controller
@@ -80,7 +79,7 @@ int main()
 	//LogManager::GetInstance()->GetLogger(EngineSystem::VOXEL_MESHER)->set_level(spdlog::level::trace);
 
 	PROFILE_BEGIN_SESSION("Startup", "../Profile-Startup.json");
-	auto* app = new Application<Chunk16>(SCREEN_WIDTH, SCREEN_HEIGHT, "VoxelEngine");
+	auto* app = new Application<Chunk8>(SCREEN_WIDTH, SCREEN_HEIGHT, "VoxelEngine");
 	app->Init();
 	PROFILE_END_SESSION();
 

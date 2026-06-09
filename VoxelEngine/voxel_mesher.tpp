@@ -3,13 +3,13 @@
 
 
 #include "voxel_mesher.h"
-#include "voxel_mesher.h"
 
 template<typename ChunkType>
 VoxelMesher<ChunkType>::VoxelMesher()
 {
 	PROFILE_FUNCTION();
 	LOG_INFO(EngineSystem::VOXEL_MESHER, "Initializing Greedy Mesher");
+	InitAOLUT();
 }
 
 template<typename ChunkType>
@@ -31,7 +31,7 @@ QuadMeshData VoxelMesher<ChunkType>::_CompressQuadData(uint8_t x, uint8_t y, uin
 }
 
 template<typename ChunkType>
-VoxelMesher<ChunkType>::ColorFaceMasksMap VoxelMesher<ChunkType>::_SplitVoxelsByColor(uint8_t axis, std::shared_ptr<const ChunkType> chunk, FaceVisibilityMasks& faceMasks)
+VoxelMesher<ChunkType>::ColorFaceMasksMap VoxelMesher<ChunkType>::_SplitVoxelsByColor(uint8_t axis, const ChunkData<ChunkType>& chunkData, FaceVisibilityMasks& faceMasks)
 {
 	PROFILE_FUNCTION();
 
@@ -52,29 +52,76 @@ VoxelMesher<ChunkType>::ColorFaceMasksMap VoxelMesher<ChunkType>::_SplitVoxelsBy
 				col &= col - 1;
 
 
-				//if (data.find(type) == data.end())
-				//{
-				//	data[type] = std::array<uintC_t, CS_2>{};
-				//}
-				RGBAColor type;
+				glm::ivec3 voxelPos;
+				switch (axis)
+				{
+				case 0: // down
+				case 1: // up
+					voxelPos = { row, y, layer };
+					break;
+
+				case 2: // left
+				case 3: // right
+					voxelPos = { layer, y, row };
+					break;
+
+				case 4: // forward
+				case 5: // back
+					voxelPos = { row, layer, y };
+					break;
+				}
+
+				uint32_t aoIndex = 0;
+
+				for (uint32_t ao_i = 0; ao_i < ADJACENT_AO_DIRS.size(); ++ao_i)
+				{
+					const glm::ivec2 ao = ADJACENT_AO_DIRS[ao_i];
+					glm::ivec3 aoOffset;
+
+					switch (axis)
+					{
+					case 0: aoOffset = { ao.x, -1, ao.y }; break; // down
+					case 1: aoOffset = { ao.x,  1, ao.y }; break; // up
+					case 2: aoOffset = { -1, ao.y, ao.x }; break; // left
+					case 3: aoOffset = { 1, ao.y, ao.x }; break; // right
+					case 4: aoOffset = { ao.x, ao.y, -1 }; break; // forward
+					case 5: aoOffset = { ao.x, ao.y,  1 }; break; // back
+					}
+
+					glm::ivec3 aoPos = voxelPos + aoOffset;
+
+
+					// TODO: Replace this temporary AO sampling logic.
+					// need a proper ChunkData::IsSolidPadded(x, y, z) function that:
+					// - reads from padded neighbor chunks,
+					// - handles out-of-bounds Y safely,
+					// - and returns whether the voxel at (x, y, z) is solid.
+					// Current code only checks XZ via GetPaddedColumnRowBits() and does not
+					// correctly handle Y-axis lookups.
+					const auto& aoBlockRow = chunkData.GetPaddedColumnRowBits(aoOffset.x, aoOffset.z);
+
+					if ((aoBlockRow >> aoOffset.y) & 1u)
+						aoIndex |= (1u << ao_i);
+				}
+
+				RGBAColor color = chunkData.center->GetVoxelColorAt(voxelPos.x, voxelPos.y, voxelPos.z);
+				FaceKey key = { .color = color, .aoIndex = aoIndex };
 				switch (axis)
 				{
 				case 0:
 				case 1:
-					type = chunk->GetVoxelColorAt(row, y, layer);
-					data[type][row + layer * CS] |= VoxelColumnData(1) << y;
-					break;
-				case 2:
-				case 3:
-					type = chunk->GetVoxelColorAt(layer, y, row);
-					data[type][row + layer * CS] |= VoxelColumnData(1) << y;
-					break;
-				case 4:
-				case 5:
-					type = chunk->GetVoxelColorAt(row, y, layer);
-					data[type][layer + y * CS] |= VoxelColumnData(1) << row;
+					data[key][row + layer * CS] |= (VoxelColumnData(1) << y);
 					break;
 
+				case 2:
+				case 3:
+					data[key][row + layer * CS] |= (VoxelColumnData(1) << y);
+					break;
+
+				case 4:
+				case 5:
+					data[key][layer + y * CS] |= (VoxelColumnData(1) << row);
+					break;
 				}
 
 			}
@@ -137,10 +184,11 @@ std::vector<VoxelQuad> VoxelMesher<ChunkType>::MeshChunk(const ChunkContainer& c
 	// Greedy Meshing
 	for (uint8_t axis = 0; axis < 6; axis++)
 	{
-		ColorFaceMasksMap data = _SplitVoxelsByColor(axis, chunks.center, faceMasks);
+		ColorFaceMasksMap data = _SplitVoxelsByColor(axis, chunks, faceMasks);
 
-		for (auto& [type, axisFaceMask] : data)
+		for (auto& [key, axisFaceMask] : data)
 		{
+			RGB24AO8 type = key.color;
 			for (uint8_t layer = 0; layer < CS; layer++)
 			{
 				const int bitsLocation = layer * CS;
@@ -201,6 +249,10 @@ std::vector<VoxelQuad> VoxelMesher<ChunkType>::MeshChunk(const ChunkContainer& c
 							, axis
 							, type);
 
+						uint32_t aoIndex = key.aoIndex & 0x1ff; // 9 bits
+						uint8_t packedAO = AO_LUT[aoIndex];
+						type |= packedAO;
+
 						chunkMesh.push_back({ quad, type });
 
 
@@ -217,14 +269,14 @@ std::vector<VoxelQuad> VoxelMesher<ChunkType>::MeshChunk(const ChunkContainer& c
 
 template<typename ChunkType>
 template<ChunkProvider<ChunkType> ChunkContianer>
-std::vector<VoxelQuad>  VoxelMesher<ChunkType>::MeshChunkGrid(const ChunkContianer& chunkContainer)
+std::vector<VoxelQuad>  VoxelMesher<ChunkType>::MeshChunkContainer(const ChunkContianer& chunkContainer)
 {
 	LOG_DEBUG(EngineSystem::VOXEL_MESHER,
 		"Meshing chunk container {}",
 		chunkContainer.GetUID());
 
 	LOG_ERROR(EngineSystem::VOXEL_MESHER,
-		"MeshChunkGrid Not Implemented");
+		"MeshChunkContainer Not Implemented");
 
 	//for (const auto& [index, _] : chunkContainer)
 	//{

@@ -171,6 +171,8 @@ private:
     }
 };
 
+
+// TODO: make lock-free for thread safety 
 template<typename ObjectID>
 class FIFOPolicy
 {

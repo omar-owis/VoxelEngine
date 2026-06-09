@@ -6,6 +6,7 @@ layout (location=2) in uint aData;
 layout (location=3) in uint aColor;
 
 out vec2 TextCoord;
+out float vAO;
 flat out vec3 normal;
 flat out uint color;
 
@@ -46,6 +47,8 @@ VoxelQuad unpackVoxelQuad(uint data)
 void main() 
 {
     VoxelQuad q = unpackVoxelQuad(aData);
+    uint ao2bit = (vAO >> (gl_VertexID * 2)) & 0x3u;
+    vAO = float(ao2bit) * 0.3333333;
 
     float u = aPos.x;
     float v = aPos.y;

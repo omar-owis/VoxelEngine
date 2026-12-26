@@ -533,7 +533,7 @@ const Atom* GPUPagedBuffer<Atom, Mode>::operator[](Page pageNum) const
 }
 
 template<GPUSafeStruct Atom, ThreadMode Mode>
-bool GPUPagedBuffer<Atom, Mode>::Create(GLenum target, size_t pageSize, uint16_t pageCount) noexcept
+bool GPUPagedBuffer<Atom, Mode>::Create(GLenum target, size_t pageSize, uint32_t pageCount) noexcept
 {
 	PROFILE_FUNCTION();
 

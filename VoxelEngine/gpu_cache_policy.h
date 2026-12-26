@@ -174,60 +174,101 @@ private:
 template<typename ObjectID>
 class FIFOPolicy
 {
+    static_assert(std::is_trivially_copyable_v<ObjectID>);
+    static_assert(std::atomic<ObjectID>::is_always_lock_free);
+    static_assert(std::atomic<std::uint64_t>::is_always_lock_free);
+
+    static constexpr std::uint64_t kEmpty = 0;
+    static constexpr std::uint64_t kBusy  = UINT64_MAX;
+
+    struct Slot
+    {
+        std::atomic<std::uint64_t> stamp{ kEmpty };
+        std::atomic<ObjectID> id{};
+    };
+
 public:
     struct Handle
     {
         ObjectID id{};
+        std::uint64_t index{};
+        std::uint64_t stamp{ kEmpty };
     };
 
-private:
-    struct Slot
-    {
-        std::atomic<size_t> sequence;
-        ObjectID value;
-    };
-
-public:
-    explicit FIFOPolicy(size_t capacity)
-        : m_Capacity(NextPowerOfTwo(capacity)),
-        m_Mask(m_Capacity - 1),
-        m_Slots(m_Capacity)
-    {
-        for (size_t i = 0; i < m_Capacity; ++i)
-        {
-            m_Slots[i].sequence.store(i, std::memory_order_relaxed);
-        }
-    }
+    explicit FIFOPolicy(std::size_t capacity) : m_Slots(capacity) {}
 
     bool Create()
     {
         return true;
     }
 
+    void Resize(std::size_t capacity) { m_Slots = std::vector<Slot>(capacity); }
+
     void OnAccess(Handle&) noexcept
     {
         // FIFO ignores accesses
     }
 
-    Handle OnInsert(const ObjectID& objectID) noexcept
+    Handle OnInsert(ObjectID id) noexcept
     {
-        _Enqueue(objectID);
-        return Handle{ objectID };
+        for (std::size_t i = 0; i < m_Slots.size(); ++i)
+        {
+            Slot& slot = m_Slots[i];
+            std::uint64_t expected = kEmpty;
+
+            if (!slot.stamp.compare_exchange_strong(
+                    expected, kBusy, std::memory_order_acquire,
+                    std::memory_order_relaxed))
+                continue;
+
+            const auto stamp =
+                m_NextStamp.fetch_add(1, std::memory_order_relaxed);
+            slot.id.store(id, std::memory_order_release);
+            slot.stamp.store(stamp, std::memory_order_release);
+            return Handle{ id, i, stamp };
+        }
+        return Handle{}; // no free slot seen
     }
 
-    void OnRemove(Handle&) noexcept
+    void OnRemove(Handle& handle) noexcept
     {
-        // nothing required
+        if (handle.stamp == kEmpty) return;
+
+        // A stale handle fails here, so it can't remove a newer entry
+        std::uint64_t expected = handle.stamp;
+        m_Slots[handle.index].stamp.compare_exchange_strong(
+            expected, kEmpty, std::memory_order_release,
+            std::memory_order_relaxed);
+        handle.stamp = kEmpty;
     }
 
     ObjectID SelectVictim() noexcept
     {
-        ObjectID result{};
+        while (true)
+        {
+            Slot* oldest = nullptr;
+            std::uint64_t best = kBusy;
 
-        bool success = _Dequeue(result);
-        assert(success && "SelectVictim() failed: eviction queue was empty or dequeue operation failed");
+            for (Slot& slot : m_Slots)
+            {
+                const auto s = slot.stamp.load(std::memory_order_acquire);
+                if (s != kEmpty && s < best)
+                {
+                    best = s;
+                    oldest = &slot;
+                }
+            }
 
-        return result;
+            if (!oldest) return 0;
+
+            const ObjectID id = oldest->id.load(std::memory_order_acquire);
+
+            // Stamps are never reused, so success means id matches best
+            if (oldest->stamp.compare_exchange_strong(
+                    best, kEmpty, std::memory_order_acq_rel,
+                    std::memory_order_relaxed))
+                return id;
+        }
     }
 
     void BindBuffers(GLint)
@@ -236,106 +277,8 @@ public:
     }
 
 private:
-    bool _Enqueue(const ObjectID& value) noexcept
-    {
-        Slot* slot;
-        size_t pos = m_tail.load(std::memory_order_relaxed);
-
-        for (;;)
-        {
-            slot = &m_Slots[pos & m_Mask];
-
-            size_t seq =
-                slot->sequence.load(std::memory_order_acquire);
-
-            intptr_t diff =
-                static_cast<intptr_t>(seq) -
-                static_cast<intptr_t>(pos);
-
-            if (diff == 0)
-            {
-                if (m_tail.compare_exchange_weak(
-                    pos,
-                    pos + 1,
-                    std::memory_order_relaxed))
-                {
-                    break;
-                }
-            }
-            else if (diff < 0)
-            {
-                // queue full
-                return false;
-            }
-            else
-            {
-                pos = m_tail.load(std::memory_order_relaxed);
-            }
-        }
-
-        slot->value = value;
-
-        slot->sequence.store(
-            pos + 1,
-            std::memory_order_release);
-
-        return true;
-    }
-
-    bool _Dequeue(ObjectID& value) noexcept
-    {
-        Slot* slot;
-        size_t pos = m_head.load(std::memory_order_relaxed);
-
-        for (;;)
-        {
-            slot = &m_Slots[pos & m_Mask];
-
-            size_t seq =
-                slot->sequence.load(std::memory_order_acquire);
-
-            intptr_t diff =
-                static_cast<intptr_t>(seq) -
-                static_cast<intptr_t>(pos + 1);
-
-            if (diff == 0)
-            {
-                if (m_head.compare_exchange_weak(
-                    pos,
-                    pos + 1,
-                    std::memory_order_relaxed))
-                {
-                    break;
-                }
-            }
-            else if (diff < 0)
-            {
-                // queue empty
-                return false;
-            }
-            else
-            {
-                pos = m_head.load(std::memory_order_relaxed);
-            }
-        }
-
-        value = slot->value;
-
-        slot->sequence.store(
-            pos + m_Capacity,
-            std::memory_order_release);
-
-        return true;
-    }
-
-private:
-    const size_t m_Capacity;
-    const size_t m_Mask;
-
     std::vector<Slot> m_Slots;
-
-    alignas(64) std::atomic<size_t> m_head{ 0 };
-    alignas(64) std::atomic<size_t> m_tail{ 0 };
+    std::atomic<std::uint64_t> m_NextStamp{ 1 };
 };
 
 #endif

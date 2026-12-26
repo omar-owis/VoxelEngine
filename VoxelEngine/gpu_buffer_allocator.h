@@ -265,7 +265,7 @@ template<GPUSafeStruct Atom, ThreadMode Mode>
 class GPUPagedBuffer
 {
 public:
-    using Page = uint16_t;
+    using Page = uint32_t;
 
     GPUPagedBuffer(bool cpuUpdates = true);
     ~GPUPagedBuffer();
@@ -273,7 +273,7 @@ public:
     Atom* operator[](Page pageNum);
     const Atom* operator[](Page pageNum) const;
 
-    bool Create(GLenum target, size_t pageSize, uint16_t pageCount) noexcept;
+    bool Create(GLenum target, size_t pageSize, uint32_t pageCount) noexcept;
     void Destroy() noexcept;
 
     void ReservePage(Page pageNum);
@@ -283,7 +283,7 @@ public:
     void BindBuffer();
 
     size_t GetPageSize() const noexcept { return m_PageSize; }
-    size_t GetPageCount() const noexcept { return m_RawBuffer.GetSize() / m_PageSize; }
+    size_t GetPageCount() const noexcept { return m_PageSize ? m_RawBuffer.GetSize() / m_PageSize : 0; }
     inline GLuint GetName() const { return m_RawBuffer.GetName(); }
 
     bool IsPageReserved(Page pageNum) const noexcept;
@@ -294,8 +294,8 @@ private:
 private:
 
     GPUPersistentlyMappedBuffer<Atom, NullBufferLockManager> m_RawBuffer;
-    WordType* m_FreePages;
-    size_t m_PageSize;
+    WordType* m_FreePages = nullptr;
+    size_t m_PageSize = 0;
 
     inline static constexpr size_t WORD_BITS = 64;
 };

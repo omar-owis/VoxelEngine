@@ -44,6 +44,7 @@ public:
     bool Emplace(const K& key, Args&&... args);
 
     void BindBuffer(GLuint location);
+
 private:
     struct Entry 
     {
@@ -51,10 +52,15 @@ private:
         V value;
     };
 
+    Entry* _FindSlot(const K& key);
+    bool _Take(const K& key, V& out);
+
+private:
     GPUPersistentlyMappedBuffer<Entry> m_Table; // TODO split into two GPUPersistentlyMappedBuffer, one for key and other for value
 
     static constexpr K EMPTY_KEY = std::numeric_limits<K>::max();
     static constexpr K TOMBSTONE_KEY = std::numeric_limits<K>::max() - 1;
+    static constexpr K RESERVED_KEY = std::numeric_limits<K>::max() - 2;
 
 
 private:
@@ -73,7 +79,6 @@ private:
         uint64_t h = Hash64(static_cast<uint64_t>(key));
         return h & (m_Table.GetSize() - 1);
     }
-
 };
 
 #include "gpu_hashmap_allocator.tpp"

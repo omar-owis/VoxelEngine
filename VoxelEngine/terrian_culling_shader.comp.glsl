@@ -16,9 +16,11 @@ struct ChunkAABB
     ivec3 max;
 };
 
-struct ClockPolicyHandle
+struct PolicyHandle
 {
-    uint64_t objID;
+    uint64_t id;
+    uint64_t index;
+    uint64_t stamp;
 };
 
 struct ObjectAllocation
@@ -26,7 +28,7 @@ struct ObjectAllocation
     uint totalElementCount;
     uint startPage;
     uint endPage;
-    ClockPolicyHandle policyHandle;
+    PolicyHandle policyHandle;
 };
 
 struct MapEntry
@@ -151,23 +153,21 @@ bool IsCached(uint64_t key, out ObjectAllocation alloc)
 void DrawChunk(ObjectAllocation alloc, ivec3 chunkPos)
 {
     uint current = alloc.startPage;
-    uint start = alloc.startPage;
-    
+    uint start = current;
+    uint remaining = alloc.totalElementCount;
+
     while (current != NULL_PAGE)
     {
         uint next = pageNodes[current].next;
 
-        if(next != current + 1)
+        if (next != current + 1)
         {
+            uint instances = min((current - start + 1) * CACHE_PAGE_SIZE, remaining);
+            remaining -= instances;
+
             uint index = atomicAdd(indirectCmdsCount, 1);
-
-            // range is from start -> current (write to indirect buffer as DrawArraysIndirectCommand)
-            indirectCmds[index].count = 4;
-            indirectCmds[index].first = 0;
-            indirectCmds[index].baseInstance = start * CACHE_PAGE_SIZE;
-            indirectCmds[index].instanceCount = (current - start) * CACHE_PAGE_SIZE;
-
-            indirectCmds[index].instanceCount += uint(current == alloc.endPage) * alloc.totalElementCount; // Branchless addition
+            indirectCmds[index] = DrawArraysIndirectCommand(
+                4, instances, 0, start * CACHE_PAGE_SIZE);
             chunkPositions[index] = vec4(chunkPos, 0) * u_ChunkSize;
 
             start = next;

@@ -19,7 +19,7 @@ bool GPUHashMap<K, V, Mode>::Create(size_t cap)
 
     Entry* table = m_Table.GetContents();
 
-    for (size_t i = 0; i < cap; ++i)
+    for (size_t i = 0; i < actualCap; ++i)
     {
         table[i].key = EMPTY_KEY;
     }
@@ -36,46 +36,18 @@ void GPUHashMap<K, V, Mode>::Destroy()
 template<LockFreeKey K, LockFreeValue V, ThreadMode Mode>
 bool GPUHashMap<K, V, Mode>::Insert(const K& key, const V& value)
 {
-    Entry* table = m_Table.GetContents();
-    assert(table != nullptr);
-    assert(key != TOMBSTONE_KEY && key != EMPTY_KEY);
-
-    size_t cap = m_Table.GetSize();
-
-    uint32_t start = _Hash(key);
-
-    for (size_t probe = 0; probe < cap; ++probe)
+    while (true)
     {
-        Entry& entry = table[(start + probe) % cap];
-
-        std::atomic_ref<K> atomicKey(entry.key);
-
-        K current = atomicKey.load(std::memory_order_acquire);
-
-        // Empty slot => try to claim
-        if (current == EMPTY_KEY || current == TOMBSTONE_KEY)
-        {
-            K expected = current;
-
-            if (atomicKey.compare_exchange_strong(
-                expected,
-                key,
-                std::memory_order_acq_rel))
-            {
-                entry.value = value;
-                return true;
-            }
-        }
-
-        // Update existing key
-        if (current == key)
-        {
-            entry.value = value;
-            return true;
-        }
+        Entry* e = _FindSlot(key);
+        if (!e) return false;
+        std::atomic_ref<K> slot(e->key);
+        K current = slot.load(std::memory_order_acquire);
+        if (current != key && current != EMPTY_KEY && current != TOMBSTONE_KEY) continue;
+        if (!slot.compare_exchange_strong(current, RESERVED_KEY, std::memory_order_acq_rel)) continue;
+        e->value = value;
+        slot.store(key, std::memory_order_release);
+        return true;
     }
-
-    return false; // table full
 }
 
 template<LockFreeKey K, LockFreeValue V, ThreadMode Mode>
@@ -121,37 +93,11 @@ bool GPUHashMap<K, V, Mode>::Contains(const K& key) const
 template<LockFreeKey K, LockFreeValue V, ThreadMode Mode>
 bool GPUHashMap<K, V, Mode>::Erase(const K& key)
 {
-    Entry* table = m_Table.GetContents();
-    assert(table != nullptr);
-    assert(key != TOMBSTONE_KEY && key != EMPTY_KEY);
+    assert(m_Table.GetContents() != nullptr);
+    assert(key != EMPTY_KEY && key != TOMBSTONE_KEY && key != RESERVED_KEY);
 
-    size_t cap = m_Table.GetSize();
-
-    uint32_t start = _Hash(key);
-
-    for (size_t probe = 0; probe < cap; ++probe)
-    {
-        Entry& entry = table[(start + probe) % cap];
-
-        std::atomic_ref<K> atomicKey(entry.key);
-
-        K current = atomicKey.load(std::memory_order_acquire);
-
-        if (current == EMPTY_KEY)
-            return false;
-
-        if (current == key)
-        {
-            K expected = key;
-
-            return atomicKey.compare_exchange_strong(
-                expected,
-                TOMBSTONE_KEY,
-                std::memory_order_acq_rel);
-        }
-    }
-
-    return false;
+    V discarded;
+    return _Take(key, discarded);    // only one concurrent caller gets true
 }
 
 template<LockFreeKey K, LockFreeValue V, ThreadMode Mode>
@@ -164,47 +110,65 @@ template<LockFreeKey K, LockFreeValue V, ThreadMode Mode>
 template<typename... Args>
 bool GPUHashMap<K, V, Mode>::Emplace(const K& key, Args&&... args)
 {
+    assert(m_Table.GetContents() != nullptr);
+    assert(key != EMPTY_KEY && key != TOMBSTONE_KEY && key != RESERVED_KEY);
+
+    // build once, outside the loop, so a retry never forwards moved-from arguments
+    V value(std::forward<Args>(args)...);
+
+    while (true)
+    {
+        // the key's own slot if present, else the first free one
+        Entry* entry = _FindSlot(key);
+        if (!entry)
+            return false; // table full
+
+        std::atomic_ref<K> slot(entry->key);
+        K current = slot.load(std::memory_order_acquire);
+
+        if (current != key && current != EMPTY_KEY && current != TOMBSTONE_KEY)
+            continue; // another thread took the slot, probe again
+
+        // reserve the slot so no one reads a half-written value
+        if (!slot.compare_exchange_strong(current, RESERVED_KEY, std::memory_order_acq_rel))
+            continue;
+
+        entry->value = value;
+        slot.store(key, std::memory_order_release); // publish
+        return true;
+    }
+}
+template<LockFreeKey K, LockFreeValue V, ThreadMode Mode>
+typename GPUHashMap<K, V, Mode>::Entry*
+GPUHashMap<K, V, Mode>::_FindSlot(const K& key)
+{
     Entry* table = m_Table.GetContents();
-    assert(table != nullptr);
-    assert(key != TOMBSTONE_KEY && key != EMPTY_KEY);
-
-    size_t cap = m_Table.GetSize();
-
-    uint32_t start = _Hash(key);
-
+    const size_t cap = m_Table.GetSize();
+    const uint32_t start = _Hash(key);
+    Entry* reusable = nullptr;
     for (size_t probe = 0; probe < cap; ++probe)
     {
-        Entry& entry = table[(start + probe) % cap];
-
-        std::atomic_ref<K> atomicKey(entry.key);
-
-        K current = atomicKey.load(std::memory_order_acquire);
-
-        // Empty slot => try to claim
-        if (current == EMPTY_KEY || current == TOMBSTONE_KEY)
-        {
-            K expected = current;
-
-            if (atomicKey.compare_exchange_strong(
-                expected,
-                key,
-                std::memory_order_acq_rel))
-            {
-                // construct value in-place
-                entry.value = V(std::forward<Args>(args)...);
-                return true;
-            }
-        }
-
-        // Update existing key
-        if (current == key)
-        {
-            entry.value = V(std::forward<Args>(args)...);
-            return true;
-        }
+        Entry& e = table[(start + probe) % cap];
+        const K current = std::atomic_ref<K>(e.key).load(std::memory_order_acquire);
+        if (current == key) return &e;
+        if (current == EMPTY_KEY) return reusable ? reusable : &e;
+        if (current == TOMBSTONE_KEY && !reusable) reusable = &e;
     }
+    return reusable;
+}
 
-    return false; // table full
+template<LockFreeKey K, LockFreeValue V, ThreadMode Mode>
+bool GPUHashMap<K, V, Mode>::_Take(const K& key, V& out)
+{
+    Entry* e = _FindSlot(key);
+    if (!e) return false;
+    std::atomic_ref<K> slot(e->key);
+    K expected = key;
+    if (!slot.compare_exchange_strong(expected, RESERVED_KEY, std::memory_order_acq_rel))
+        return false;
+    out = e->value;
+    slot.store(TOMBSTONE_KEY, std::memory_order_release);
+    return true;
 }
 
 #endif

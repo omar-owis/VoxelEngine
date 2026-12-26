@@ -36,6 +36,8 @@ bool GPUPagedCache<TObjectID, TAtom, Policy>::Create(GLenum target, size_t pageS
 	result &= m_ObjectPages.Create(pageCount / MAX_LOAD);
 	result &= m_Policy.Create();
 
+	if constexpr (requires { m_Policy.Resize(std::size_t{}); }) m_Policy.Resize(pageCount);
+
 	PageNode initValue{ .next = PageNode::NULL_PAGE };
 	std::fill_n(m_PageNodes.GetContents(), pageCount, initValue);
 
@@ -75,6 +77,9 @@ GPUPagedCache<TObjectID, TAtom, Policy>::ObjectAllocation GPUPagedCache<TObjectI
 	ObjectAllocation targetAlloc;
 	bool isCached = m_ObjectPages.Find(obj, targetAlloc);
 
+	if (size_t(_CountAllocatedPages(targetAlloc)) + pageCount > m_PagedBuffer.GetPageCount())
+    	return ObjectAllocation{};
+
 	uint32_t allocatedPages = _TryReservePages(obj, pageCount, targetAlloc);
 
 	while (allocatedPages < pageCount)
@@ -108,6 +113,7 @@ void GPUPagedCache<TObjectID, TAtom, Policy>::AllocateObject(const TObjectID& ob
 	const unsigned int pagesNeeded = (count + pageSize - 1) / pageSize;
 
 	ObjectAllocation alloc = AllocatePages(obj, pagesNeeded);
+	if (alloc.IsEmpty()) return;
 
 	uint32_t current = alloc.startPage;
 	size_t remaining = count;
@@ -156,7 +162,11 @@ void GPUPagedCache<TObjectID, TAtom, Policy>::PushBackToObject(const TObjectID& 
 		objAlloc = AllocatePages(obj, 1);
 	}
 
-	const unsigned int targetPage = objAlloc.endPage;
+	uint32_t targetPage = objAlloc.startPage;
+	for (unsigned int i = 0; i < pageIndex && targetPage != PageNode::NULL_PAGE; ++i)
+		targetPage = m_PageNodes[targetPage].next;
+	if (targetPage == PageNode::NULL_PAGE)
+		return;
 
 	m_PagedBuffer[targetPage][pageElemOffset] = data;
 	objAlloc.totalElementCount++;
@@ -190,10 +200,16 @@ void GPUPagedCache<TObjectID, TAtom, Policy>::MoveObject(const TObjectID& src, c
 		_FreeChain(dstObj.startPage);
 	}
 
-	m_ObjectPages.Insert(dst, srcObj);
-	m_ObjectPages.Erase(src);
+	if (src == dst)
+		return;
+
+	if (m_ObjectPages.Find(dst, dstObj))
+		DeallocateObject(dst);
+
 	m_Policy.OnRemove(srcObj.policyHandle);
-	m_Policy.OnAccess(dstObj.policyHandle);
+	m_ObjectPages.Erase(src);
+	srcObj.policyHandle = m_Policy.OnInsert(dst);   // handle must name the new owner
+	m_ObjectPages.Insert(dst, srcObj);
 }
 
 template<typename TObjectID, typename TAtom, template<typename> typename Policy>
@@ -265,31 +281,26 @@ std::vector<GPUBufferRange> GPUPagedCache<TObjectID, TAtom, Policy>::GetObjectBu
 
 	ObjectAllocation alloc;
 	m_ObjectPages.Find(obj, alloc);
-	const unsigned int writePageIdx = (alloc.totalElementCount - 1) / m_PagedBuffer.GetPageSize();
-	const unsigned int writePage = alloc.endPage;
 
-	std::unordered_set<uint32_t> pagesSet = _CollectPages(alloc);
+	const size_t pageSize = m_PagedBuffer.GetPageSize();
+	size_t remaining = alloc.totalElementCount;
+	uint32_t page = alloc.startPage;
 
-	for (const auto& page : pagesSet)
+	while (page != PageNode::NULL_PAGE && remaining > 0)
 	{
-		// if start of buffer range
-		if (pagesSet.find(page - 1) == pagesSet.end())
+		const uint32_t startPage = page;
+		size_t length = 0;
+		uint32_t previous;
+		do
 		{
-			const unsigned int startPage = page;
-			unsigned int endPage = page;
+			const size_t used = std::min(remaining, pageSize);
+			length += used;
+			remaining -= used;
+			previous = page;
+			page = m_PageNodes[page].next;
+		} while (remaining > 0 && page == previous + 1);
 
-			while (pagesSet.find(endPage + 1) != pagesSet.end())
-				endPage++;
-
-
-			size_t pagesRange = (endPage - startPage);
-			size_t usedInLastPage = alloc.totalElementCount % m_PagedBuffer.GetPageSize();
-			usedInLastPage = (usedInLastPage == 0 ? m_PagedBuffer.GetPageSize() : usedInLastPage);
-
-			size_t length = pagesRange * m_PagedBuffer.GetPageSize() + usedInLastPage;
-			result.emplace_back(startPage * m_PagedBuffer.GetPageSize(), length);
-
-		}
+		result.emplace_back(startPage * pageSize, length);
 	}
 
 	m_Policy.OnAccess(alloc.policyHandle);
@@ -402,7 +413,9 @@ uint32_t GPUPagedCache<TObjectID, TAtom, Policy>::_TryReservePages(const TObject
 	std::vector<uint32_t> allocatedPages;
 	allocatedPages.reserve(pageCount);
 
-	if (!m_PagedBuffer.ReserveFirstAvaliblePages(pageCount, allocatedPages)) return 0;
+	// on shortage this still hands back the pages it could get; eviction supplies the rest
+	(void)m_PagedBuffer.ReserveFirstAvaliblePages(pageCount, allocatedPages);
+	if (allocatedPages.empty()) return 0;
 
 	if (outAlloc.startPage != PageNode::NULL_PAGE)
 	{
@@ -432,7 +445,11 @@ uint32_t GPUPagedCache<TObjectID, TAtom, Policy>::_EvictAndTakePages(const TObje
 
 	TObjectID victimID = m_Policy.SelectVictim();
 	if (victimID == obj)
+	{
+		// SelectVictim already removed it, so put it back
+    	targetAlloc.policyHandle = m_Policy.OnInsert(obj);
 		return 0;
+	}
 
 	ObjectAllocation victimAlloc;
 	if (!m_ObjectPages.Find(victimID, victimAlloc))

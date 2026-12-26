@@ -5,17 +5,13 @@
 
 template <typename ChunkType>
 VoxelRenderer<ChunkType>::VoxelRenderer(std::unique_ptr<VoxelMesher<ChunkType>> mesher)
-    : m_DataCache(true)
-    , m_PositionSSBO(true)
-    , m_IndirectCommandBuffer(true)
-    , m_UncachedChunks(true)
-    , m_Mesher(std::move(mesher))
+    : m_DataCache(true), m_PositionSSBO(true), m_IndirectCommandBuffer(true), m_UncachedChunks(true), m_Mesher(std::move(mesher))
 {
     PROFILE_FUNCTION();
 }
 
 template <typename ChunkType>
-VoxelRenderer<ChunkType>::~VoxelRenderer() 
+VoxelRenderer<ChunkType>::~VoxelRenderer()
 {
     PROFILE_FUNCTION();
     LOG_INFO(EngineSystem::RENDERER, "Destroying Voxel Renderer");
@@ -29,8 +25,8 @@ void VoxelRenderer<ChunkType>::Init(size_t cachePages, size_t cachePageSize, siz
 {
     PROFILE_FUNCTION();
     LOG_INFO(EngineSystem::RENDERER,
-        "Initializing VoxelRenderer (cachePages={}, cachePageSize={}, indirectBufferSize={})",
-        cachePages, cachePageSize, indirectBufferSize);
+             "Initializing VoxelRenderer (cachePages={}, cachePageSize={}, indirectBufferSize={})",
+             cachePages, cachePageSize, indirectBufferSize);
     assert(cachePages * cachePageSize * 5 > indirectBufferSize && "Cache Size too small");
     m_MaxIndirectCommands = indirectBufferSize;
     _CompileShaders();
@@ -42,76 +38,76 @@ void VoxelRenderer<ChunkType>::Init(size_t cachePages, size_t cachePageSize, siz
     LOG_INFO(EngineSystem::RENDERER, "VoxelRenderer initialization complete");
 }
 
-template<typename ChunkType>
+template <typename ChunkType>
 template <ChunkProvider<ChunkType> ChunkContainer>
-void VoxelRenderer<ChunkType>::Upload(const ChunkContainer& chunkContainer, const glm::ivec3& chunkCoords)
+void VoxelRenderer<ChunkType>::Upload(const ChunkContainer &chunkContainer, const glm::ivec3 &chunkCoords)
 {
     PROFILE_FUNCTION();
 
     VoxelObjectID chunkUID = UIDManager::Generate(chunkCoords);
 
     LOG_TRACE(EngineSystem::RENDERER,
-        "[Frame: {}] {} chunk VoxelObjectHandle={} coords=({},{},{}) container VoxelObjectHandle={}",
-        FrameCounter::Get(),
-        (IsCached(chunkUID) ? "ChunkMeshUpdate" : "ChunkMeshNew"),
-        chunkUID,
-        chunkCoords.x, chunkCoords.y, chunkCoords.z,
-        chunkContainer.GetUID());
+              "[Frame: {}] {} chunk VoxelObjectHandle={} coords=({},{},{}) container VoxelObjectHandle={}",
+              FrameCounter::Get(),
+              (IsCached(chunkUID) ? "ChunkMeshUpdate" : "ChunkMeshNew"),
+              chunkUID,
+              chunkCoords.x, chunkCoords.y, chunkCoords.z,
+              chunkContainer.GetUID());
 
     std::vector<VoxelQuad> chunkMesh = m_Mesher->MeshChunk(chunkContainer, chunkCoords);
     m_DataCache.AllocateObject(chunkUID, chunkMesh.data(), chunkMesh.size());
 }
 
-template<typename ChunkType>
+template <typename ChunkType>
 template <ChunkProvider<ChunkType> ChunkContainer>
-void VoxelRenderer<ChunkType>::Upload(const ChunkContainer& chunkContainer)
+void VoxelRenderer<ChunkType>::Upload(const ChunkContainer &chunkContainer)
 {
     PROFILE_FUNCTION();
 
     VoxelObjectID containerUID = chunkContainer.GetUID();
 
     LOG_TRACE(EngineSystem::RENDERER,
-        "[Frame: {}] {} VoxelObjectHandle={}",
-        FrameCounter::Get(),
-        (IsCached(containerUID) ? "ChunkContainerMeshUpdate" : "ChunkContainerMeshNew"),
-        containerUID);
+              "[Frame: {}] {} VoxelObjectHandle={}",
+              FrameCounter::Get(),
+              (IsCached(containerUID) ? "ChunkContainerMeshUpdate" : "ChunkContainerMeshNew"),
+              containerUID);
 
     std::vector<VoxelQuad> chunkMesh = m_Mesher->MeshChunkGrid(chunkContainer);
     m_DataCache.AllocateObject(containerUID, chunkMesh.data(), chunkMesh.size());
 }
 
 template <typename ChunkType>
-void VoxelRenderer<ChunkType>::DrawOnNextFrame(VoxelObjectID objectID, const glm::vec3& position)
+void VoxelRenderer<ChunkType>::DrawOnNextFrame(VoxelObjectID objectID, const glm::vec3 &position)
 {
     PROFILE_FUNCTION();
 
     if (!m_DataCache.Has(objectID))
     {
-        LOG_WARN(EngineSystem::RENDERER, "[Frame: {}] Attempted to draw uncached voxel object (VoxelObjectHandle={})", 
-            FrameCounter::Get(), objectID);
+        LOG_WARN(EngineSystem::RENDERER, "[Frame: {}] Attempted to draw uncached voxel object (VoxelObjectHandle={})",
+                 FrameCounter::Get(), objectID);
         return;
     }
-    
+
     std::vector<GPUBufferRange> memoryRanges = m_DataCache.GetObjectBufferRanges(objectID);
-    uint32_t* indirectCmdsCount = reinterpret_cast<uint32_t*>(m_IndirectCommandBuffer.GetCurrentContents());
+    uint32_t *indirectCmdsCount = reinterpret_cast<uint32_t *>(m_IndirectCommandBuffer.GetCurrentContents());
 
     const size_t headerSize = sizeof(uint32_t);
     const size_t bodyCount = (*indirectCmdsCount) * sizeof(DrawArraysIndirectCommand);
-    DrawArraysIndirectCommand* cmds = reinterpret_cast<DrawArraysIndirectCommand*>(m_IndirectCommandBuffer.GetCurrentContents() + headerSize + bodyCount);
-    glm::vec4* paddedPos = m_PositionSSBO.GetCurrentContents() + (*indirectCmdsCount);
+    DrawArraysIndirectCommand *cmds = reinterpret_cast<DrawArraysIndirectCommand *>(m_IndirectCommandBuffer.GetCurrentContents() + headerSize + bodyCount);
+    glm::vec4 *paddedPos = m_PositionSSBO.GetCurrentContents() + (*indirectCmdsCount);
 
     LOG_TRACE(EngineSystem::RENDERER,
-        "[Frame: {}] Scheduling UID={} for draw (indirectCmds={})",
-        FrameCounter::Get(), objectID, memoryRanges.size());
+              "[Frame: {}] Scheduling UID={} for draw (indirectCmds={})",
+              FrameCounter::Get(), objectID, memoryRanges.size());
 
     // optimization can be done here if we can guarantee object buffer ranges wont be defragmented
     // only having one range for each object is better bcuz we would only need to have one indirect cmd per object
     // but that would require completely changing the archtecture of the GPUcache object lol
-    for (const auto& range : memoryRanges)
+    for (const auto &range : memoryRanges)
     {
         cmds->count = 4;
         cmds->first = 0;
-        cmds->baseInstance =  static_cast<unsigned int>(range.startOffset);
+        cmds->baseInstance = static_cast<unsigned int>(range.startOffset);
         cmds->instanceCount = static_cast<unsigned int>(range.length);
 
         paddedPos->x = position.x;
@@ -123,36 +119,38 @@ void VoxelRenderer<ChunkType>::DrawOnNextFrame(VoxelObjectID objectID, const glm
         paddedPos++;
     }
 
-    std::atomic<uint32_t>* atomicCount = reinterpret_cast<std::atomic<uint32_t>*>(indirectCmdsCount);
+    std::atomic<uint32_t> *atomicCount = reinterpret_cast<std::atomic<uint32_t> *>(indirectCmdsCount);
     atomicCount->fetch_add(static_cast<uint32_t>(memoryRanges.size()), std::memory_order_relaxed);
 }
 
-template<typename ChunkType>
-void VoxelRenderer<ChunkType>::DispatchFrustumCullPass(unsigned int renderDistance, const Camera& camera)
+template <typename ChunkType>
+void VoxelRenderer<ChunkType>::DispatchFrustumCullPass(unsigned int renderDistance, const Camera &camera)
 {
     PROFILE_FUNCTION();
 
-    const Frustum& camFrustum = camera.GetFrustum();
+    const Frustum &camFrustum = camera.GetFrustum();
 
     m_FrustumCullingShader.Use();
-    
-    m_FrustumCullingShader.SetVec4Array("u_FrustumPlanes", reinterpret_cast<const glm::vec4*>(&camFrustum), 6);
+
+    m_FrustumCullingShader.SetVec4Array("u_FrustumPlanes", reinterpret_cast<const glm::vec4 *>(&camFrustum), 6);
     m_FrustumCullingShader.SetUInt("u_RenderDistance", renderDistance);
     m_FrustumCullingShader.SetUInt("u_ChunkSize", static_cast<unsigned int>(ChunkType::Size));
     m_FrustumCullingShader.SetIVec3("u_CameraChunkPos", WorldToChunk(glm::ivec3(camera.pos), static_cast<unsigned int>(ChunkType::Size)));
-        
-    std::byte* uncachedBase = m_UncachedChunks.GetCurrentContents();
-    std::byte* indirectBase = m_IndirectCommandBuffer.GetCurrentContents();
+    m_FrustumCullingShader.SetUInt("u_PageSize", static_cast<unsigned int>(m_DataCache.GetPageSize()));
+    m_FrustumCullingShader.SetUInt("u_MaxCommands", static_cast<unsigned int>(m_MaxIndirectCommands));
 
-    uint32_t rendered = *reinterpret_cast<uint32_t*>(indirectBase + sizeof(uint32_t));
+    std::byte *uncachedBase = m_UncachedChunks.GetCurrentContents();
+    std::byte *indirectBase = m_IndirectCommandBuffer.GetCurrentContents();
+
+    uint32_t rendered = *reinterpret_cast<uint32_t *>(indirectBase + sizeof(uint32_t));
     uint32_t total = static_cast<uint32_t>(std::pow(renderDistance, 3));
     uint32_t culled = total - rendered;
     DebugUI::Print("Chunks Rendered: {} / {}  |  Culled: {}", rendered, total, culled);
-    DebugUI::Print("Indirect Command Count: {}", *reinterpret_cast<uint32_t*>(indirectBase));
+    DebugUI::Print("Indirect Command Count: {}", *reinterpret_cast<uint32_t *>(indirectBase));
 
-    *reinterpret_cast<uint32_t*>(uncachedBase) = 0; // count
-    *reinterpret_cast<uint32_t*>(indirectBase) = 0; // indirectCmdsCount
-    *reinterpret_cast<uint32_t*>(indirectBase + sizeof(uint32_t)) = 0; // chunksRendered
+    *reinterpret_cast<uint32_t *>(uncachedBase) = 0;                    // count
+    *reinterpret_cast<uint32_t *>(indirectBase) = 0;                    // indirectCmdsCount
+    *reinterpret_cast<uint32_t *>(indirectBase + sizeof(uint32_t)) = 0; // chunksRendered
 
     GLsync clearCounts = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     glWaitSync(clearCounts, 0, GL_TIMEOUT_IGNORED);
@@ -177,38 +175,38 @@ void VoxelRenderer<ChunkType>::DispatchFrustumCullPass(unsigned int renderDistan
     unsigned int groupZ = (dimension + localSize.z - 1) / localSize.z;
 
     m_FrustumCullingShader.Dispatch(groupX, groupY, groupZ);
-    //m_FrustumCullingShader.Wait(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT); // TODO: TEMP REMOVE LATER
+    // m_FrustumCullingShader.Wait(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT); // TODO: TEMP REMOVE LATER
 
     LOG_DEBUG(EngineSystem::RENDERER,
-        "[Frame: {}] VoxelRenderer Dispatched Frustum Cull Pass",
-        FrameCounter::Get());
+              "[Frame: {}] VoxelRenderer Dispatched Frustum Cull Pass",
+              FrameCounter::Get());
 }
 
-template<typename ChunkType>
+template <typename ChunkType>
 std::span<const glm::ivec4> VoxelRenderer<ChunkType>::GetGPURequestedChunks()
 {
     PROFILE_FUNCTION();
 
-    const std::byte* uncachedBase = m_UncachedChunks.GetPreviousContents();
-    const uint32_t count = *reinterpret_cast<const uint32_t*>(uncachedBase);
-    const glm::ivec4* results = reinterpret_cast<const glm::ivec4*>(uncachedBase + sizeof(uint32_t) * 4);
+    const std::byte *uncachedBase = m_UncachedChunks.GetPreviousContents();
+    const uint32_t count = *reinterpret_cast<const uint32_t *>(uncachedBase);
+    const glm::ivec4 *results = reinterpret_cast<const glm::ivec4 *>(uncachedBase + sizeof(uint32_t) * 4);
 
     {
-        // NOTE: these calculations will get optimized out by compiler in O2/-O3 or /O2 
+        // NOTE: these calculations will get optimized out by compiler in O2/-O3 or /O2
         const size_t headerSize = sizeof(uint32_t);
         const size_t requiredBytes = static_cast<size_t>(count) * sizeof(glm::ivec4);
         const size_t availableBytes = m_UncachedChunks.GetSize() - headerSize;
 
         assert(requiredBytes <= availableBytes &&
-            "Overflow: Frustum culling SSBO size is too small for the result chunk count.");
+               "Overflow: Frustum culling SSBO size is too small for the result chunk count.");
     }
 
     LOG_DEBUG(EngineSystem::RENDERER,
-        "[Frame: {}] GPU requested {} chunks to be meshed",
-        FrameCounter::Get(),
-        count);
+              "[Frame: {}] GPU requested {} chunks to be meshed",
+              FrameCounter::Get(),
+              count);
 
-    return std::span<const glm::ivec4>(results, count);
+    return std::span<const glm::ivec4>(results, std::min<size_t>(count, m_MaxIndirectCommands));
 }
 
 template <typename ChunkType>
@@ -224,15 +222,15 @@ void VoxelRenderer<ChunkType>::NextFrame()
 }
 
 template <typename ChunkType>
-void VoxelRenderer<ChunkType>::Render(const Camera& camera)
+void VoxelRenderer<ChunkType>::Render(const Camera &camera)
 {
     PROFILE_FUNCTION();
 
-    //LOG_TRACE(EngineSystem::RENDERER,
-    //    "VoxelRenderer rendering frame with {} indirect commands",
-    //    indirectCmdsCount);
-    
-    //if (indirectCmdsCount == 0) return;
+    // LOG_TRACE(EngineSystem::RENDERER,
+    //     "VoxelRenderer rendering frame with {} indirect commands",
+    //     indirectCmdsCount);
+
+    // if (indirectCmdsCount == 0) return;
 
     m_VoxelShader.Use();
     m_VoxelShader.SetMat4("view", camera.GetViewMatrix());
@@ -246,18 +244,18 @@ void VoxelRenderer<ChunkType>::Render(const Camera& camera)
     const GLuint positionSSBOLocation = 0;
     m_PositionSSBO.BindPreviousFrame(positionSSBOLocation);
 
-    //assert(glGetError() == GL_NO_ERROR);
+    // assert(glGetError() == GL_NO_ERROR);
     const size_t countOffset = m_IndirectCommandBuffer.GetPreviousFrameByteOffset();
     const size_t offset = sizeof(uint32_t) * 4 + countOffset;
-    glMultiDrawArraysIndirectCount(GL_TRIANGLE_STRIP, reinterpret_cast<const void*>(offset), countOffset, m_MaxIndirectCommands, 0);
-    //assert(glGetError() == GL_NO_ERROR);
+    glMultiDrawArraysIndirectCount(GL_TRIANGLE_STRIP, reinterpret_cast<const void *>(offset), countOffset, m_MaxIndirectCommands, 0);
+    // assert(glGetError() == GL_NO_ERROR);
 
     glBindVertexArray(0);
     glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0);
     glBindBuffer(GL_PARAMETER_BUFFER, 0);
 }
 
-template<typename ChunkType>
+template <typename ChunkType>
 void VoxelRenderer<ChunkType>::_CreateGPUBuffers(size_t indirectBufferSize, size_t cachePageSize, size_t cachePages)
 {
     PROFILE_FUNCTION();
@@ -277,16 +275,27 @@ void VoxelRenderer<ChunkType>::_CreateGPUBuffers(size_t indirectBufferSize, size
     const size_t culledSSBOSize = culledHeaderSize + headerPadding + culledCoordsSize;
     m_UncachedChunks.Create(GL_SHADER_STORAGE_BUFFER, culledSSBOSize, BufferAccess::ReadWrite);
 
+    // initialize oprah buffers to zero
+    for (int frame = 0; frame < OPRPAH_BUFFERS_SIZE; ++frame)
+    {
+        std::memset(m_PositionSSBO.GetCurrentContents(), 0, m_PositionSSBO.GetSize() * sizeof(glm::vec4));
+        std::memset(m_IndirectCommandBuffer.GetCurrentContents(), 0, m_IndirectCommandBuffer.GetSize());
+        std::memset(m_UncachedChunks.GetCurrentContents(), 0, m_UncachedChunks.GetSize());
+        m_PositionSSBO.Commit();
+        m_IndirectCommandBuffer.Commit();
+        m_UncachedChunks.Commit();
+    }
+
     LOG_DEBUG(EngineSystem::RENDERER, "GPU Buffers Created")
 }
 
-template<typename ChunkType>
+template <typename ChunkType>
 void VoxelRenderer<ChunkType>::_CompileShaders()
 {
-    m_VoxelShader = Shader({ { "voxel_shader.vert.glsl", GL_VERTEX_SHADER },{ "voxel_shader.frag.glsl", GL_FRAGMENT_SHADER } });
+    m_VoxelShader = Shader({{"voxel_shader.vert.glsl", GL_VERTEX_SHADER}, {"voxel_shader.frag.glsl", GL_FRAGMENT_SHADER}});
     m_FrustumCullingShader = ComputeShader("terrian_culling_shader.comp.glsl");
 }
-template<typename ChunkType>
+template <typename ChunkType>
 void VoxelRenderer<ChunkType>::_EnableOpenGLFeatures()
 {
     glEnable(GL_DEPTH_TEST);
@@ -296,7 +305,7 @@ void VoxelRenderer<ChunkType>::_EnableOpenGLFeatures()
     glFrontFace(GL_CCW);
 }
 
-template<typename ChunkType>
+template <typename ChunkType>
 void VoxelRenderer<ChunkType>::_SetupOpenGLAttribs()
 {
     PROFILE_FUNCTION();
@@ -310,27 +319,26 @@ void VoxelRenderer<ChunkType>::_SetupOpenGLAttribs()
     glBindVertexArray(m_VAO);
     glBindBuffer(GL_ARRAY_BUFFER, m_QuadVBO);
 
-
     glBufferData(GL_ARRAY_BUFFER, sizeof(m_QuadVertices), m_QuadVertices, GL_STATIC_DRAW);
 
     // Position attribute
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)0);
 
     // TexCoord attribute
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void*)(3 * sizeof(float)));
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (void *)(3 * sizeof(float)));
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
 
     glBindBuffer(GL_ARRAY_BUFFER, m_DataCache.GetName());
 
     glEnableVertexAttribArray(2);
-    glVertexAttribIPointer(2, 1, GL_UNSIGNED_INT, sizeof(VoxelQuad), (void*)offsetof(VoxelQuad, data));
+    glVertexAttribIPointer(2, 1, GL_UNSIGNED_INT, sizeof(VoxelQuad), (void *)offsetof(VoxelQuad, data));
     glVertexAttribDivisor(2, 1);
 
     glEnableVertexAttribArray(3);
-    glVertexAttribIPointer(3, 1, GL_UNSIGNED_INT, sizeof(VoxelQuad), (void*)offsetof(VoxelQuad, color));
+    glVertexAttribIPointer(3, 1, GL_UNSIGNED_INT, sizeof(VoxelQuad), (void *)offsetof(VoxelQuad, color));
     glVertexAttribDivisor(3, 1);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);

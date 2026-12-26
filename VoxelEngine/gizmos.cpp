@@ -4,7 +4,7 @@
 #include "profiler.h"
 #include "logger.h"
 
-glm::vec4 Gizmos::s_Color = { 1,1,1,1 };
+glm::vec4 Gizmos::s_Color = {1, 1, 1, 1};
 glm::mat4 Gizmos::s_ViewProj;
 GLuint Gizmos::s_VAO = 0;
 GLuint Gizmos::s_StaticVBO = 0;
@@ -24,10 +24,8 @@ void Gizmos::Init(uint32_t maxInstances)
 {
     PROFILE_FUNCTION();
 
-    s_Shader = Shader({
-    { "gizmos.vert.glsl", GL_VERTEX_SHADER },
-    { "gizmos.frag.glsl", GL_FRAGMENT_SHADER }
-        });
+    s_Shader = Shader({{"gizmos.vert.glsl", GL_VERTEX_SHADER},
+                       {"gizmos.frag.glsl", GL_FRAGMENT_SHADER}});
 
     s_InstanceBuffer.Create(GL_ARRAY_BUFFER, maxInstances);
     s_IndirectBuffer.Create(GL_DRAW_INDIRECT_BUFFER, maxInstances);
@@ -39,30 +37,29 @@ void Gizmos::Init(uint32_t maxInstances)
 
     // Unit Line
     s_LineOffset = verts.size();
-    verts.push_back({ 0,0,0 });
-    verts.push_back({ 1,0,0 });
+    verts.push_back({0, 0, 0});
+    verts.push_back({1, 0, 0});
 
     // Wire Cube (12 edges)
     s_CubeOffset = verts.size();
 
     glm::vec3 c[8] =
-    {
-        {-0.5,-0.5,-0.5},
-        { 0.5,-0.5,-0.5},
-        { 0.5, 0.5,-0.5},
-        {-0.5, 0.5,-0.5},
-        {-0.5,-0.5, 0.5},
-        { 0.5,-0.5, 0.5},
-        { 0.5, 0.5, 0.5},
-        {-0.5, 0.5, 0.5},
+        {
+            {-0.5, -0.5, -0.5},
+            {0.5, -0.5, -0.5},
+            {0.5, 0.5, -0.5},
+            {-0.5, 0.5, -0.5},
+            {-0.5, -0.5, 0.5},
+            {0.5, -0.5, 0.5},
+            {0.5, 0.5, 0.5},
+            {-0.5, 0.5, 0.5},
     };
 
     int edges[24] =
-    {
-        0,1,1,2,2,3,3,0,
-        4,5,5,6,6,7,7,4,
-        0,4,1,5,2,6,3,7
-    };
+        {
+            0, 1, 1, 2, 2, 3, 3, 0,
+            4, 5, 5, 6, 6, 7, 7, 4,
+            0, 4, 1, 5, 2, 6, 3, 7};
 
     for (int i = 0; i < 24; i++)
         verts.push_back(c[edges[i]]);
@@ -71,23 +68,23 @@ void Gizmos::Init(uint32_t maxInstances)
     s_FrustumOffset = verts.size();
 
     glm::vec3 f[8] =
-    {
-        {-1,-1,-1},
-        { 1,-1,-1},
-        { 1, 1,-1},
-        {-1, 1,-1},
+        {
+            {-1, -1, -1},
+            {1, -1, -1},
+            {1, 1, -1},
+            {-1, 1, -1},
 
-        {-1,-1, 1},
-        { 1,-1, 1},
-        { 1, 1, 1},
-        {-1, 1, 1},
+            {-1, -1, 1},
+            {1, -1, 1},
+            {1, 1, 1},
+            {-1, 1, 1},
     };
 
     int fedges[24] =
-    {
-        0,1, 1,2, 2,3, 3,0, // near
-        4,5, 5,6, 6,7, 7,4, // far
-        0,4, 1,5, 2,6, 3,7  // sides
+        {
+            0, 1, 1, 2, 2, 3, 3, 0, // near
+            4, 5, 5, 6, 6, 7, 7, 4, // far
+            0, 4, 1, 5, 2, 6, 3, 7  // sides
     };
 
     for (int i = 0; i < 24; i++)
@@ -96,13 +93,13 @@ void Gizmos::Init(uint32_t maxInstances)
     glGenBuffers(1, &s_StaticVBO);
     glBindBuffer(GL_ARRAY_BUFFER, s_StaticVBO);
     glBufferData(GL_ARRAY_BUFFER,
-        verts.size() * sizeof(glm::vec3),
-        verts.data(),
-        GL_STATIC_DRAW);
+                 verts.size() * sizeof(glm::vec3),
+                 verts.data(),
+                 GL_STATIC_DRAW);
 
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
-        sizeof(glm::vec3), (void*)0);
+                          sizeof(glm::vec3), (void *)0);
 
     // Instance attributes
     glBindBuffer(GL_ARRAY_BUFFER, s_InstanceBuffer.GetName());
@@ -110,15 +107,15 @@ void Gizmos::Init(uint32_t maxInstances)
     {
         glEnableVertexAttribArray(i + 1);
         glVertexAttribPointer(i + 1, 4, GL_FLOAT, GL_FALSE,
-            sizeof(GizmoInstance),
-            (void*)(sizeof(glm::vec4) * i));
+                              sizeof(GizmoInstance),
+                              (void *)(sizeof(glm::vec4) * i));
         glVertexAttribDivisor(i + 1, 1);
     }
 
     glEnableVertexAttribArray(5);
     glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE,
-        sizeof(GizmoInstance),
-        (void*)offsetof(GizmoInstance, Color));
+                          sizeof(GizmoInstance),
+                          (void *)offsetof(GizmoInstance, Color));
     glVertexAttribDivisor(5, 1);
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -148,7 +145,7 @@ void Gizmos::Shutdown()
     s_CommandCount = 0;
 }
 
-void Gizmos::Begin(const Camera& camera)
+void Gizmos::Begin(const Camera &camera)
 {
     PROFILE_FUNCTION();
 
@@ -165,18 +162,19 @@ void Gizmos::End()
     _Flush();
 }
 
-void Gizmos::SetColor(const glm::vec4& color)
+void Gizmos::SetColor(const glm::vec4 &color)
 {
     s_Color = color;
 }
 
-void Gizmos::DrawLine(const glm::vec3& p0, const glm::vec3& p1)
+void Gizmos::DrawLine(const glm::vec3 &p0, const glm::vec3 &p1)
 {
     PROFILE_FUNCTION();
 
     glm::vec3 dir = p1 - p0;
     float len = glm::length(dir);
-    if (len <= 0.00001f) return;
+    if (len <= 0.00001f)
+        return;
 
     glm::vec3 n = glm::normalize(dir);
 
@@ -197,10 +195,10 @@ void Gizmos::DrawLine(const glm::vec3& p0, const glm::vec3& p1)
 
     model = glm::scale(model, glm::vec3(len, 1, 1));
 
-    _SubmitLine(model);
+    _Submit(model, 2, s_LineOffset);
 }
 
-void Gizmos::DrawCube(const glm::vec3& center, const glm::vec3& size)
+void Gizmos::DrawCube(const glm::vec3 &center, const glm::vec3 &size)
 {
     PROFILE_FUNCTION();
 
@@ -208,67 +206,32 @@ void Gizmos::DrawCube(const glm::vec3& center, const glm::vec3& size)
     model = glm::translate(model, center);
     model = glm::scale(model, size);
 
-    _SubmitCube(model);
+    _Submit(model, 24, s_CubeOffset);
 }
 
-void Gizmos::DrawFrustum(const Camera& camera)
+void Gizmos::DrawFrustum(const Camera &camera)
 {
     PROFILE_FUNCTION();
 
     glm::mat4 invVP = glm::inverse(camera.GetProjMatrix() * camera.GetViewMatrix());
-    _SubmitFrustum(invVP);
+    _Submit(invVP, 24, s_FrustumOffset);
 }
 
-void Gizmos::_SubmitLine(const glm::mat4& model)
+void Gizmos::_Submit(const glm::mat4 &model, uint32_t vertexCount, uint32_t first)
 {
-    GizmoInstance* instances = s_InstanceBuffer.GetCurrentContents();
-    instances[s_InstanceCount].Model = model;
-    instances[s_InstanceCount].Color = s_Color;
+    if (s_InstanceCount >= s_InstanceBuffer.GetSize())
+        return;
 
-    DrawArraysIndirectCommand* commands = s_IndirectBuffer.GetCurrentContents();
+    s_InstanceBuffer.GetCurrentContents()[s_InstanceCount] = {model, s_Color};
 
-    commands[s_CommandCount].count = 2;
-    commands[s_CommandCount].instanceCount = 1;
-    commands[s_CommandCount].first = s_LineOffset;
-    commands[s_CommandCount].baseInstance = s_InstanceCount;
+    auto &cmd = s_IndirectBuffer.GetCurrentContents()[s_CommandCount];
+    cmd.count = vertexCount;
+    cmd.instanceCount = 1;
+    cmd.first = first;
+    cmd.baseInstance = static_cast<uint32_t>(s_InstanceBuffer.GetCurrentElementOffset()) + s_InstanceCount;
 
-    s_InstanceCount++;
-    s_CommandCount++;
-}
-
-void Gizmos::_SubmitCube(const glm::mat4& model)
-{
-    GizmoInstance* instances = s_InstanceBuffer.GetCurrentContents();
-    instances[s_InstanceCount].Model = model;
-    instances[s_InstanceCount].Color = s_Color;
-
-    DrawArraysIndirectCommand* commands = s_IndirectBuffer.GetCurrentContents();
-
-    commands[s_CommandCount].count = 24; // 12 edges
-    commands[s_CommandCount].instanceCount = 1;
-    commands[s_CommandCount].first = s_CubeOffset;
-    commands[s_CommandCount].baseInstance = s_InstanceCount;
-
-    s_InstanceCount++;
-    s_CommandCount++;
-}
-
-void Gizmos::_SubmitFrustum(const glm::mat4& model)
-{
-    GizmoInstance* instances = s_InstanceBuffer.GetCurrentContents();
-    instances[s_InstanceCount].Model = model;
-    instances[s_InstanceCount].Color = s_Color;
-
-    DrawArraysIndirectCommand* commands =
-        s_IndirectBuffer.GetCurrentContents();
-
-    commands[s_CommandCount].count = 24;
-    commands[s_CommandCount].instanceCount = 1;
-    commands[s_CommandCount].first = s_FrustumOffset;
-    commands[s_CommandCount].baseInstance = s_InstanceCount;
-
-    s_InstanceCount++;
-    s_CommandCount++;
+    ++s_InstanceCount;
+    ++s_CommandCount;
 }
 
 void Gizmos::_Flush()

@@ -15,7 +15,7 @@
 #include "logger.h"
 #include "profiler.h"
 
-enum class BufferAccess : uint8_t 
+enum class BufferAccess : uint8_t
 {
     WriteOnly,
     ReadWrite,
@@ -30,28 +30,33 @@ enum class ThreadMode : uint8_t
 
 namespace GPUAllocatorsUtils
 {
-    constexpr const char* ToString(BufferAccess access) noexcept
+    constexpr const char *ToString(BufferAccess access) noexcept
     {
         switch (access)
         {
-        case BufferAccess::WriteOnly: return "WriteOnly";
-        case BufferAccess::ReadWrite: return "ReadWrite";
-        case BufferAccess::ReadOnly:  return "ReadOnly";
+        case BufferAccess::WriteOnly:
+            return "WriteOnly";
+        case BufferAccess::ReadWrite:
+            return "ReadWrite";
+        case BufferAccess::ReadOnly:
+            return "ReadOnly";
         }
         return "Unknown";
     }
 
-    constexpr const char* ToString(ThreadMode mode) noexcept
+    constexpr const char *ToString(ThreadMode mode) noexcept
     {
         switch (mode)
         {
-        case ThreadMode::SingleThreaded: return "SingleThreaded";
-        case ThreadMode::LockFree: return "LockFree";
+        case ThreadMode::SingleThreaded:
+            return "SingleThreaded";
+        case ThreadMode::LockFree:
+            return "LockFree";
         }
         return "Unknown";
     }
 
-    constexpr const char* ToString(GLenum target)
+    constexpr const char *ToString(GLenum target)
     {
         switch (target)
         {
@@ -112,26 +117,20 @@ namespace GPUAllocatorsUtils
     }
 }
 
-template<typename T>
-concept GPUSafeStruct = std::is_trivially_copyable_v<T>
-    && std::is_standard_layout_v<T>
-    && !std::is_polymorphic_v<T>
-    && !std::is_reference_v<T>
-    && !std::is_pointer_v<T>;
+template <typename T>
+concept GPUSafeStruct = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T> && !std::is_polymorphic_v<T> && !std::is_reference_v<T> && !std::is_pointer_v<T>;
 
-
-
-template<GPUSafeStruct Atom, IBufferLockManager LockManager = GPUBufferLockManager>
+template <GPUSafeStruct Atom, IBufferLockManager LockManager = GPUBufferLockManager>
 class GPUPersistentlyMappedBuffer
 {
 public:
     GPUPersistentlyMappedBuffer(bool _cpuUpdates);
     ~GPUPersistentlyMappedBuffer();
 
-    Atom& operator[](size_t index);
-    const Atom& operator[](size_t index) const;
+    Atom &operator[](size_t index);
+    const Atom &operator[](size_t index) const;
 
-    bool Create(GLenum _target, GLuint _count, BufferAccess access=BufferAccess::WriteOnly);
+    bool Create(GLenum _target, GLuint _count, BufferAccess access = BufferAccess::WriteOnly);
     void Destroy();
 
     void WaitForLockedRange(size_t _lockBegin, size_t _lockLength);
@@ -141,20 +140,20 @@ public:
     void BindBufferBase(GLuint _index);
     void BindBufferRange(GLuint _index, size_t _head, size_t _count);
 
-    inline Atom* GetContents() { return m_BufferContents; }
-    inline const Atom* GetContents() const { return m_BufferContents; }
+    inline Atom *GetContents() { return m_BufferContents; }
+    inline const Atom *GetContents() const { return m_BufferContents; }
     inline size_t GetSize() const { return m_CountAtoms; }
     inline GLuint GetName() const { return m_Name; }
 
 private:
     LockManager m_LockManager;
-    Atom* m_BufferContents;
+    Atom *m_BufferContents;
     GLuint m_Name;
     GLenum m_Target;
     uint32_t m_CountAtoms;
 };
 
-template<GPUSafeStruct Atom, IBufferLockManager LockManager = GPUBufferLockManager>
+template <GPUSafeStruct Atom, IBufferLockManager LockManager = GPUBufferLockManager>
 class GPUCircularBuffer
 {
 public:
@@ -163,8 +162,8 @@ public:
     bool Create(GLenum _target, GLuint _count, BufferAccess access = BufferAccess::WriteOnly);
     void Destroy();
 
-    Atom* Reserve(size_t _count);
-    Atom* ReserveRange(size_t start, size_t count);
+    Atom *Reserve(size_t _count);
+    Atom *ReserveRange(size_t start, size_t count);
     void OnUsageComplete(size_t _count);
 
     void BindBuffer();
@@ -173,7 +172,7 @@ public:
     void BindBufferRange(GLuint _index, size_t _offset, size_t _count);
 
     inline size_t GetHead() const { return m_Head; }
-    inline void* GetHeadOffset() const { return (void*)(m_Head * sizeof(Atom)); }
+    inline void *GetHeadOffset() const { return (void *)(m_Head * sizeof(Atom)); }
     inline size_t GetSize() const { return m_Buffer.GetSize(); }
     inline GLuint GetName() const { return m_Buffer.GetName(); }
 
@@ -182,8 +181,7 @@ private:
     size_t m_Head = 0;
 };
 
-
-template<GPUSafeStruct Atom, size_t FRAME_COUNT>
+template <GPUSafeStruct Atom, size_t FRAME_COUNT>
 class GPUOrphanBuffer
 {
 public:
@@ -198,12 +196,12 @@ public:
     void BindPreviousFrame(GLuint index);
     void BindCurrentFrame(GLuint index);
 
-    inline Atom* GetCurrentContents()
+    inline Atom *GetCurrentContents()
     {
         return &m_Buffer.GetContents()[_GetOffset(m_CurrentFrame)];
     }
 
-    inline const Atom* GetPreviousContents() const
+    inline const Atom *GetPreviousContents() const
     {
         const size_t index = _GetOffset((m_CurrentFrame + FRAME_COUNT - 1) % FRAME_COUNT);
         return &m_Buffer.GetContents()[index];
@@ -213,7 +211,9 @@ public:
 
     inline size_t GetSize() const { return m_FrameSize; }
     inline GLuint GetName() const { return m_Buffer.GetName(); }
-    inline void* GetPreviousFrameOffset() const { return (void*)(_GetOffset((m_CurrentFrame + FRAME_COUNT - 1) % FRAME_COUNT) * sizeof(Atom)); }
+    inline size_t GetCurrentElementOffset() const { return _GetOffset(m_CurrentFrame); }
+    inline size_t GetCurrentFrameIndex() const { return m_CurrentFrame; }
+    inline void *GetPreviousFrameOffset() const { return (void *)(_GetOffset((m_CurrentFrame + FRAME_COUNT - 1) % FRAME_COUNT) * sizeof(Atom)); }
     inline size_t GetPreviousFrameByteOffset() const { return _GetOffset((m_CurrentFrame + FRAME_COUNT - 1) % FRAME_COUNT) * sizeof(Atom); }
 
 private:
@@ -228,40 +228,40 @@ private:
     uint32_t m_FrameSize;
 };
 
-//template<typename Atom>
-//class [[deprecated("Unmaintained")]] GPUPagedBuffer
+// template<typename Atom>
+// class [[deprecated("Unmaintained")]] GPUPagedBuffer
 //{
-//public:
-//    GPUPagedBuffer();
-//    ~GPUPagedBuffer();
+// public:
+//     GPUPagedBuffer();
+//     ~GPUPagedBuffer();
 //
-//    bool Create(GLenum _target, GLuint _count) noexcept;
-//    void Destroy() noexcept;
+//     bool Create(GLenum _target, GLuint _count) noexcept;
+//     void Destroy() noexcept;
 //
-//    size_t UploadPageData(const std::vector<Atom>& data) noexcept;
-//    bool UpdatePage(const size_t& pageId, const std::vector<Atom>& data) noexcept;
+//     size_t UploadPageData(const std::vector<Atom>& data) noexcept;
+//     bool UpdatePage(const size_t& pageId, const std::vector<Atom>& data) noexcept;
 //
-//    Page GetPageOffset(const size_t& pageId) noexcept;
-//    size_t GetCurrentSize() const { return m_AtomCount; }
-//    size_t GetMaxSize() const { return m_MaxAtomCount; }
-//    size_t GetPageSize() const { return m_PageTable.size(); }
-//    GLuint GetName() const { return m_Name; }
+//     Page GetPageOffset(const size_t& pageId) noexcept;
+//     size_t GetCurrentSize() const { return m_AtomCount; }
+//     size_t GetMaxSize() const { return m_MaxAtomCount; }
+//     size_t GetPageSize() const { return m_PageTable.size(); }
+//     GLuint GetName() const { return m_Name; }
 //
 //
-//private:
-//    const int m_KInitialPageTableCapacity = 1000;
-//    std::vector<Page> m_PageTable;
+// private:
+//     const int m_KInitialPageTableCapacity = 1000;
+//     std::vector<Page> m_PageTable;
 //
-//    GLuint m_Name;
-//    GLenum m_Target;
+//     GLuint m_Name;
+//     GLenum m_Target;
 //
-//    size_t m_AtomCount;
-//    size_t m_MaxAtomCount;
+//     size_t m_AtomCount;
+//     size_t m_MaxAtomCount;
 //
-//    void move(size_t srcIndex, size_t dstIndex, size_t length);
-//};
+//     void move(size_t srcIndex, size_t dstIndex, size_t length);
+// };
 
-template<GPUSafeStruct Atom, ThreadMode Mode>
+template <GPUSafeStruct Atom, ThreadMode Mode>
 class GPUPagedBuffer
 {
 public:
@@ -270,15 +270,15 @@ public:
     GPUPagedBuffer(bool cpuUpdates = true);
     ~GPUPagedBuffer();
 
-    Atom* operator[](Page pageNum);
-    const Atom* operator[](Page pageNum) const;
+    Atom *operator[](Page pageNum);
+    const Atom *operator[](Page pageNum) const;
 
     bool Create(GLenum target, size_t pageSize, uint32_t pageCount) noexcept;
     void Destroy() noexcept;
 
     void ReservePage(Page pageNum);
     void FreePage(Page pageNum);
-    [[nodiscard]] bool ReserveFirstAvaliblePages(unsigned int n, std::vector<uint32_t>& outPages);
+    [[nodiscard]] bool ReserveFirstAvaliblePages(unsigned int n, std::vector<uint32_t> &outPages);
 
     void BindBuffer();
 
@@ -292,15 +292,13 @@ private:
     using WordType = std::conditional_t<Mode == ThreadMode::LockFree, std::atomic<uint64_t>, uint64_t>;
 
 private:
-
     GPUPersistentlyMappedBuffer<Atom, NullBufferLockManager> m_RawBuffer;
-    WordType* m_FreePages = nullptr;
+    WordType *m_FreePages = nullptr;
     size_t m_PageSize = 0;
 
     inline static constexpr size_t WORD_BITS = 64;
 };
 
 #include "gpu_buffer_allocator.tpp"
-
 
 #endif

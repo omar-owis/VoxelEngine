@@ -7,7 +7,6 @@
 // - Use SGL instead of shader.h
 
 const uint NULL_PAGE = 0xFFFFFFFFU;
-const uint CACHE_PAGE_SIZE = 400;
 const uint64_t EMPTY_KEY = 0xFFFFFFFFFFFFFFFFUL;
 
 struct ChunkAABB
@@ -89,6 +88,8 @@ uniform vec4 u_FrustumPlanes[6];
 uniform uint u_RenderDistance;
 uniform uint u_ChunkSize;
 uniform ivec3 u_CameraChunkPos;
+uniform uint u_PageSize;
+uniform uint u_MaxCommands;
 
 bool test_AABB_against_frustum(ChunkAABB aabb)
 {
@@ -162,14 +163,16 @@ void DrawChunk(ObjectAllocation alloc, ivec3 chunkPos)
 
         if (next != current + 1)
         {
-            uint instances = min((current - start + 1) * CACHE_PAGE_SIZE, remaining);
+            uint instances = min((current - start + 1) * u_PageSize, remaining);
             remaining -= instances;
 
             uint index = atomicAdd(indirectCmdsCount, 1);
-            indirectCmds[index] = DrawArraysIndirectCommand(
-                4, instances, 0, start * CACHE_PAGE_SIZE);
-            chunkPositions[index] = vec4(chunkPos, 0) * u_ChunkSize;
-
+            if (index < u_MaxCommands)
+            {
+                indirectCmds[index] = DrawArraysIndirectCommand(
+                    4, instances, 0, start * u_PageSize);
+                chunkPositions[index] = vec4(chunkPos, 0) * u_ChunkSize;
+            }
             start = next;
         }
 

@@ -9,6 +9,7 @@
 #include <vector>
 #include <algorithm>
 #include <cassert>
+#include <cstring>
 
 #include "logger.h"
 #include "profiler.h"
@@ -26,11 +27,11 @@
 
 #define OPRPAH_BUFFERS_SIZE 3
 
-template<typename ChunkType> 
+template <typename ChunkType>
 class VoxelMesher;
 
-template<typename ChunkType>
-class VoxelRenderer 
+template <typename ChunkType>
+class VoxelRenderer
 {
 public:
 	VoxelRenderer(std::unique_ptr<VoxelMesher<ChunkType>> mesher);
@@ -39,32 +40,31 @@ public:
 	void Init(size_t cachePages, size_t cachePageSize, size_t renderBufferSize);
 
 	template <ChunkProvider<ChunkType> ChunkContainer>
-	void Upload(const ChunkContainer& chunkContainer, const glm::ivec3& chunkCoords);
+	void Upload(const ChunkContainer &chunkContainer, const glm::ivec3 &chunkCoords);
 	template <ChunkProvider<ChunkType> ChunkContainer>
-	void Upload(const ChunkContainer& chunkContainer);
+	void Upload(const ChunkContainer &chunkContainer);
 
-	bool UpdatePosition(VoxelObjectID objectID, const glm::vec3& newPosition);
+	bool UpdatePosition(VoxelObjectID objectID, const glm::vec3 &newPosition);
 
 	// TODO: needs to be updated to accommodate new changes
-	[[deprecated]] void DrawOnNextFrame(VoxelObjectID objectID, const glm::vec3& position);
+	[[deprecated]] void DrawOnNextFrame(VoxelObjectID objectID, const glm::vec3 &position);
 
-	void DispatchFrustumCullPass(unsigned int renderDistance, const Camera& camera);
+	void DispatchFrustumCullPass(unsigned int renderDistance, const Camera &camera);
 	std::span<const glm::ivec4> GetGPURequestedChunks();
 
 	void NextFrame();
-	void Render(const Camera& camera);
+	void Render(const Camera &camera);
 
 	inline bool IsCached(VoxelObjectID objectID) { return m_DataCache.Has(objectID); }
 
 private:
-
 	GPUPagedCache<VoxelObjectID, VoxelQuad, FIFOPolicy> m_DataCache;
 	static constexpr float m_QuadVertices[20] = {
 		// position             texture
-		0.0f,  0.0f, 0.0f,    0.0f, 1.0f,    // Bottom left
-		0.0f,  1.0f, 0.0f,    1.0f, 1.0f,    // Top Left
-		1.0f,  0.0f, 0.0f,    0.0f, 0.0f, // Bottom Right
-		1.0f,  1.0f, 0.0f,    1.0f, 0.0f  // Top Right
+		0.0f, 0.0f, 0.0f, 0.0f, 1.0f, // Bottom left
+		0.0f, 1.0f, 0.0f, 1.0f, 1.0f, // Top Left
+		1.0f, 0.0f, 0.0f, 0.0f, 0.0f, // Bottom Right
+		1.0f, 1.0f, 0.0f, 1.0f, 0.0f  // Top Right
 	};
 
 	GPUOrphanBuffer<glm::vec4, OPRPAH_BUFFERS_SIZE> m_PositionSSBO;

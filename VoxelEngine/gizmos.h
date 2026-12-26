@@ -17,31 +17,23 @@ struct GizmoInstance
     glm::vec4 Color;
 };
 
-
 class Gizmos
 {
 public:
     static void Init(uint32_t maxInstances = 20000);
     static void Shutdown();
 
-    static void Begin(const Camera& camera);
+    static void Begin(const Camera &camera);
     static void End();
 
-    static void SetColor(const glm::vec4& color);
-
-    static void DrawLine(const glm::vec3& p0, const glm::vec3& p1);
-
-    static void DrawCube(const glm::vec3& center, const glm::vec3& size);
-
-    static void DrawFrustum(const Camera& camera);
-
-    static void DrawTransform(const glm::mat4& transform);
+    static void SetColor(const glm::vec4 &color);
+    static void DrawLine(const glm::vec3 &p0, const glm::vec3 &p1);
+    static void DrawCube(const glm::vec3 &center, const glm::vec3 &size);
+    static void DrawFrustum(const Camera &camera);
+    static void DrawTransform(const glm::mat4 &transform);
 
 private:
-    static void _SubmitLine(const glm::mat4& model);
-    static void _SubmitCube(const glm::mat4& model);
-    static void _SubmitFrustum(const glm::mat4& model);
-
+    static void _Submit(const glm::mat4 &model, uint32_t vertexCount, uint32_t first);
     static void _Flush();
 
 private:

@@ -11,9 +11,8 @@
 #include "gpu_buffer_lock.h"
 #include "gpu_cache_policy.h"
 
-
 // TODO: pass thread mode & gpu-visiblity in template params
-template<typename TObjectID, typename TAtom, template<typename> typename Policy>
+template <typename TObjectID, typename TAtom, template <typename> typename Policy>
     requires EvictionPolicy<Policy<TObjectID>, TObjectID>
 class GPUPagedCache
 {
@@ -46,32 +45,33 @@ public:
     // TODO pass max objects to constructor
     GPUPagedCache(bool cpuUpdates = true);
     ~GPUPagedCache();
-    GPUPagedCache(const GPUPagedCache&) = delete;
-    GPUPagedCache& operator=(const GPUPagedCache&) = delete;
+    GPUPagedCache(const GPUPagedCache &) = delete;
+    GPUPagedCache &operator=(const GPUPagedCache &) = delete;
 
     bool Create(GLenum target, size_t pageSize, uint32_t pageCount) noexcept;
     void Destroy() noexcept;
 
-    ObjectAllocation AllocatePages(const ObjectID& obj, uint32_t pageCount);
-    void AllocateObject(const ObjectID& obj, const Atom* data, size_t count);
-    void PushBackToObject(const ObjectID& obj, const Atom& data);
-    //TODO: make emplace back function for Atom&& (r-value)
+    ObjectAllocation AllocatePages(const ObjectID &obj, uint32_t pageCount);
+    void AllocateObject(const ObjectID &obj, const Atom *data, size_t count);
+    void PushBackToObject(const ObjectID &obj, const Atom &data);
+    // TODO: make emplace back function for Atom&& (r-value)
 
-    void MoveObject(const ObjectID& src, const ObjectID& dst);
-    void Swap(const ObjectID& obj1, const ObjectID& obj2);
+    void MoveObject(const ObjectID &src, const ObjectID &dst);
+    void Swap(const ObjectID &obj1, const ObjectID &obj2);
 
-    void DeallocateObject(const ObjectID& obj);
-    void ClearObject(const ObjectID& obj);
-    std::vector<GPUBufferRange> GetObjectBufferRanges(const ObjectID& obj);
+    void DeallocateObject(const ObjectID &obj);
+    void ClearObject(const ObjectID &obj);
+    std::vector<GPUBufferRange> GetObjectBufferRanges(const ObjectID &obj);
 
     void BindCacheData();
     void BindCacheLookup(GLint hashMapLocation, GLint nodesLocation, GLint policyLocation);
 
     inline bool Has(ObjectID obj) const { return m_ObjectPages.Contains(obj); }
     inline GLuint GetName() const { return m_PagedBuffer.GetName(); }
+    inline size_t GetPageSize() const { return m_PagedBuffer.GetPageSize(); }
 
 private:
-    template<typename Cache>
+    template <typename Cache>
     friend class GPUPagedCacheInspector; // for validation, debugging, and unit testing
 
     struct PageNode
@@ -96,16 +96,15 @@ private:
 
 private:
     void _FreeChain(uint32_t startPage);
-    void _BuildPageChain(ObjectAllocation& alloc, const std::vector<uint32_t>& pages);
-    void _AppendPages(ObjectAllocation& alloc, const std::vector<uint32_t>& pages);
-    std::unordered_set<uint32_t> _CollectPages(const ObjectAllocation& alloc) const;
+    void _BuildPageChain(ObjectAllocation &alloc, const std::vector<uint32_t> &pages);
+    void _AppendPages(ObjectAllocation &alloc, const std::vector<uint32_t> &pages);
+    std::unordered_set<uint32_t> _CollectPages(const ObjectAllocation &alloc) const;
 
-    [[nodiscard]] uint32_t _TryReservePages(const ObjectID& obj, uint32_t pageCount, ObjectAllocation& outAlloc);
-    [[nodiscard]] uint32_t _EvictAndTakePages(const ObjectID& obj, ObjectAllocation& targetAlloc, uint32_t pagesNeeded);
-    SplitChain _SplitVictimChain(const ObjectAllocation& victim, uint32_t pagesToTake);
-    void _AttachPages(ObjectAllocation& target, uint32_t start, uint32_t end);
-    uint32_t _CountAllocatedPages(const ObjectAllocation& alloc) const;
-
+    [[nodiscard]] uint32_t _TryReservePages(const ObjectID &obj, uint32_t pageCount, ObjectAllocation &outAlloc);
+    [[nodiscard]] uint32_t _EvictAndTakePages(const ObjectID &obj, ObjectAllocation &targetAlloc, uint32_t pagesNeeded);
+    SplitChain _SplitVictimChain(const ObjectAllocation &victim, uint32_t pagesToTake);
+    void _AttachPages(ObjectAllocation &target, uint32_t start, uint32_t end);
+    uint32_t _CountAllocatedPages(const ObjectAllocation &alloc) const;
 };
 
 #include "gpu_cache_allocator.tpp"

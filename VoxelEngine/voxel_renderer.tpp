@@ -133,7 +133,7 @@ void VoxelRenderer<ChunkType>::DispatchFrustumCullPass(unsigned int renderDistan
     m_FrustumCullingShader.Use();
 
     m_FrustumCullingShader.SetVec4Array("u_FrustumPlanes", reinterpret_cast<const glm::vec4 *>(&camFrustum), 6);
-    m_FrustumCullingShader.SetUInt("u_RenderDistance", renderDistance);
+    m_FrustumCullingShader.SetUInt("u_RenderDistance", static_cast<int>(renderDistance / 2));
     m_FrustumCullingShader.SetUInt("u_ChunkSize", static_cast<unsigned int>(ChunkType::Size));
     m_FrustumCullingShader.SetIVec3("u_CameraChunkPos", WorldToChunk(glm::ivec3(camera.pos), static_cast<unsigned int>(ChunkType::Size)));
     m_FrustumCullingShader.SetUInt("u_PageSize", static_cast<unsigned int>(m_DataCache.GetPageSize()));
@@ -142,11 +142,15 @@ void VoxelRenderer<ChunkType>::DispatchFrustumCullPass(unsigned int renderDistan
     std::byte *uncachedBase = m_UncachedChunks.GetCurrentContents();
     std::byte *indirectBase = m_IndirectCommandBuffer.GetCurrentContents();
 
+    unsigned int dimension = renderDistance * 2 + 1;
+
+#pragma region GPU_Rendering_Diagnostics
     uint32_t rendered = *reinterpret_cast<uint32_t *>(indirectBase + sizeof(uint32_t));
-    uint32_t total = static_cast<uint32_t>(std::pow(renderDistance, 3));
-    uint32_t culled = total - rendered;
+    const uint32_t total = dimension * dimension * dimension;
+    const uint32_t culled = total > rendered ? total - rendered : 0;
     DebugUI::Print("Chunks Rendered: {} / {}  |  Culled: {}", rendered, total, culled);
     DebugUI::Print("Indirect Command Count: {}", *reinterpret_cast<uint32_t *>(indirectBase));
+#pragma endregion
 
     *reinterpret_cast<uint32_t *>(uncachedBase) = 0;                    // count
     *reinterpret_cast<uint32_t *>(indirectBase) = 0;                    // indirectCmdsCount
@@ -169,12 +173,7 @@ void VoxelRenderer<ChunkType>::DispatchFrustumCullPass(unsigned int renderDistan
     m_DataCache.BindCacheLookup(hashMapLocation, pageNodesBufferLocation, policyBufferLocation);
 
     glm::ivec3 localSize = m_FrustumCullingShader.GetLocalSizeGroup();
-    unsigned int dimension = renderDistance * 2 + 1;
-    unsigned int groupX = (dimension + localSize.x - 1) / localSize.x;
-    unsigned int groupY = (dimension + localSize.y - 1) / localSize.y;
-    unsigned int groupZ = (dimension + localSize.z - 1) / localSize.z;
-
-    m_FrustumCullingShader.Dispatch(groupX, groupY, groupZ);
+    m_FrustumCullingShader.Dispatch(dimension, dimension, dimension);
     // m_FrustumCullingShader.Wait(GL_SHADER_STORAGE_BARRIER_BIT | GL_COMMAND_BARRIER_BIT); // TODO: TEMP REMOVE LATER
 
     LOG_DEBUG(EngineSystem::RENDERER,

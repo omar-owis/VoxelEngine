@@ -5,52 +5,46 @@
 #include "logger.h"
 #include "profiler.h"
 
-template<typename ChunkType>
+template <typename ChunkType>
 Scene<ChunkType>::Scene(unsigned int numThreads,
-	ChunkManager<ChunkType>& world, 
-	VoxelRenderer<ChunkType>& renderer, VoxelEdit<ChunkType, 
-	ChunkManager<ChunkType>>& voxelEdit)
-    : m_World(world)
-    , m_Renderer(renderer)
-	, m_VoxelEdit(voxelEdit)
-	, m_ThreadPool(numThreads)
+						ChunkManager<ChunkType> &world,
+						VoxelRenderer<ChunkType> &renderer, VoxelEdit<ChunkType, ChunkManager<ChunkType>> &voxelEdit)
+	: m_World(world), m_Renderer(renderer), m_VoxelEdit(voxelEdit), m_ThreadPool(numThreads)
 {
-
 }
 
-template<typename ChunkType>
-void Scene<ChunkType>::Init(unsigned int renderDistance, const glm::vec3& startingCameraPos)
+template <typename ChunkType>
+void Scene<ChunkType>::Init(unsigned int renderDistance, const glm::vec3 &startingCameraPos)
 {
 	PROFILE_FUNCTION();
 
 	LOG_INFO(EngineSystem::VOXEL_ENGINE,
-		"Scene initialized: render distance = {}, mesh upload budget = {} chunks/frame",
-		renderDistance, m_UploadBudgetPerFrame);
+			 "Scene initialized: render distance = {}, mesh upload budget = {} chunks/frame",
+			 renderDistance, m_UploadBudgetPerFrame);
 
 	m_RenderDist = renderDistance;
 
 	_UploadLoadedTerrain(startingCameraPos);
 }
 
-template<typename ChunkType>
-void Scene<ChunkType>::Update(const glm::vec3& cameraPos, int chunkMeshingTuning)
+template <typename ChunkType>
+void Scene<ChunkType>::Update(const glm::vec3 &cameraPos, int chunkMeshingTuning)
 {
 	PROFILE_FUNCTION();
 	m_UploadBudgetPerFrame += chunkMeshingTuning;
 	m_RemainingUploadBudget = m_UploadBudgetPerFrame;
+	m_World.Update(cameraPos);
 
+	m_Scheduled.clear();
 	_ProcessDirtyChunks();
 	_UploadRequestedChunks();
-
-	m_World.Update(cameraPos);
 
 	m_ThreadPool.WaitAll();
 }
 
-
-template<typename ChunkType>
-void Scene<ChunkType>::Render(const Camera& viewCamera, const Camera& cullCamera)
-{ 
+template <typename ChunkType>
+void Scene<ChunkType>::Render(const Camera &viewCamera, const Camera &cullCamera)
+{
 	PROFILE_FUNCTION();
 
 	m_Renderer.Render(viewCamera);
@@ -58,8 +52,8 @@ void Scene<ChunkType>::Render(const Camera& viewCamera, const Camera& cullCamera
 	m_Renderer.NextFrame();
 }
 
-template<typename ChunkType>
-inline void Scene<ChunkType>::_UploadLoadedTerrain(const glm::vec3& cameraPos)
+template <typename ChunkType>
+inline void Scene<ChunkType>::_UploadLoadedTerrain(const glm::vec3 &cameraPos)
 {
 	PROFILE_FUNCTION();
 
@@ -73,7 +67,7 @@ inline void Scene<ChunkType>::_UploadLoadedTerrain(const glm::vec3& cameraPos)
 		{
 			for (int z = -halfLoadedDist; z <= halfLoadedDist; z++)
 			{
-				
+
 				glm::ivec3 chunkCoords = cameraChunkCoords + glm::ivec3(x, y, z);
 				_MeshNUploadChunk(chunkCoords);
 			}
@@ -83,14 +77,14 @@ inline void Scene<ChunkType>::_UploadLoadedTerrain(const glm::vec3& cameraPos)
 	m_ThreadPool.WaitAll();
 }
 
-template<typename ChunkType>
+template <typename ChunkType>
 void Scene<ChunkType>::_ProcessDirtyChunks()
 {
 	PROFILE_FUNCTION();
 
 	auto dirtyChunks = m_VoxelEdit.GetDirtyChunks(m_RemainingUploadBudget);
 
-	for (const auto& chunkCoord : dirtyChunks)
+	for (const auto &chunkCoord : dirtyChunks)
 	{
 		_MeshNUploadChunk(chunkCoord);
 	}
@@ -100,7 +94,7 @@ void Scene<ChunkType>::_ProcessDirtyChunks()
 	m_RemainingUploadBudget -= uploadedCount;
 }
 
-template<typename ChunkType>
+template <typename ChunkType>
 inline void Scene<ChunkType>::_UploadRequestedChunks()
 {
 	PROFILE_FUNCTION();
@@ -110,23 +104,26 @@ inline void Scene<ChunkType>::_UploadRequestedChunks()
 	for (size_t i = 0; i < uncachedChunkCoords.size() && i < m_RemainingUploadBudget; ++i)
 	{
 		glm::ivec3 chunkCoord = uncachedChunkCoords[i];
-		if(!m_Renderer.IsCached(UIDManager::Generate(chunkCoord)))
+		if (!m_Renderer.IsCached(UIDManager::Generate(chunkCoord)))
 			_MeshNUploadChunk(chunkCoord);
 	}
 }
 
-template<typename ChunkType>
-inline void Scene<ChunkType>::_MeshNUploadChunk(const glm::ivec3& chunkCoords)
+template <typename ChunkType>
+inline void Scene<ChunkType>::_MeshNUploadChunk(const glm::ivec3 &chunkCoords)
 {
+	if (!m_Scheduled.insert(UIDManager::Generate(chunkCoords)).second)
+		return;
+
 	m_ThreadPool.AddTask(
 		[&renderer = m_Renderer,
-		&world = m_World,
-		chunkCoords]()
+		 &world = m_World,
+		 chunkCoords]()
 		{
 			renderer.Upload(world, chunkCoords);
 		});
 
-	//m_Renderer.Upload(m_World, chunkCoords);
+	// m_Renderer.Upload(m_World, chunkCoords);
 }
 
 #endif
